@@ -77,3 +77,19 @@ def test_renderiza_code128(tmp_path):
     pdf = tmp_path / "code128.pdf"
     assert render_receipt(receipt, pdf)[0] == 640
     assert pdf.read_bytes().startswith(b"%PDF")
+
+
+def test_esc_r_conjunto_internacional_consome_parametro():
+    # Cabeçalho do cupom do Hub: ESC @, ESC t 2 (CP850), ESC R 0x12, texto e corte.
+    p = EscPosParser()
+    receipts = p.feed(bytes.fromhex("1B40 1B7402 1B5212 41 0A 1D564200"))
+    assert len(receipts) == 1
+    assert [b.text for b in receipts[0].blocks if b.kind == "text"] == ["A"]
+    assert p.unknown_commands == set()
+
+
+def test_esc_r_parametro_imprimivel_nao_vira_texto():
+    p = EscPosParser()
+    receipts = p.feed(b"\x1bR\x41OK\n\x1dV\x00")
+    assert [b.text for b in receipts[0].blocks if b.kind == "text"] == ["OK"]
+    assert p.unknown_commands == set()

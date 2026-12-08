@@ -129,7 +129,7 @@ class EscPosParser:
                     self._flush_line()
                     self.style = Style()
                     i += 2
-                elif op in (0x61, 0x45, 0x2D, 0x4D, 0x74, 0x64, 0x21, 0x4A, 0x70):
+                elif op in (0x61, 0x45, 0x2D, 0x4D, 0x74, 0x52, 0x64, 0x21, 0x4A, 0x70):
                     needed = 5 if op == 0x70 else 3
                     if n < needed: break
                     x = p[i+2]
@@ -138,6 +138,8 @@ class EscPosParser:
                     elif op == 0x2D: self._style(underline=bool(x))
                     elif op == 0x4D: self._style(font=x & 1)
                     elif op == 0x74: self._style(codepage=CODEPAGES.get(x, self.style.codepage))
+                    # ESC R n: conjunto internacional; só troca poucos símbolos ASCII (#, $, @, [ ...)
+                    # na impressora real e não altera a página de código, então o parâmetro é consumido.
                     elif op == 0x64:
                         self._flush_line()
                         self._push(Block("feed", self.style, count=x))
