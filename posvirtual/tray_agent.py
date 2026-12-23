@@ -58,6 +58,9 @@ class TrayAgent:
         history_item = self.Gtk.MenuItem(label="Histórico de PDFs")
         history_item.connect("activate", self._show_history)
         self.menu.append(history_item)
+        settings_item = self.Gtk.MenuItem(label="Configurações")
+        settings_item.connect("activate", self._open_settings)
+        self.menu.append(settings_item)
         about_item = self.Gtk.MenuItem(label="Sobre POSvirtual")
         about_item.connect("activate", self._show_about)
         self.menu.append(about_item)
@@ -178,9 +181,67 @@ class TrayAgent:
             return
         self._open_pdf(self.latest_pdf)
 
+    def _open_settings(self, _item):
+        """Abre a tela de configurações; o módulo é importado sob demanda."""
+        try:
+            from .settings import open_settings
+        except Exception:
+            LOG.exception("Não foi possível carregar a tela de configurações")
+            self._notify("Configurações indisponíveis", "Não foi possível abrir a tela de configurações.")
+            return
+        try:
+            open_settings(notify=self._notify)
+        except Exception:
+            LOG.exception("Falha ao abrir a tela de configurações")
+            self._notify("Configurações indisponíveis", "Não foi possível abrir a tela de configurações.")
+
+    def _prefers_system_viewer(self) -> bool:
+        """Consulta a preferência a cada abertura, para que mudanças valham sem reiniciar."""
+        try:
+            from .settings import VIEWER_SYSTEM, get_viewer_preference
+
+            return get_viewer_preference() == VIEWER_SYSTEM
+        except Exception:
+            LOG.exception("Não foi possível consultar a preferência do visualizador; usando o embutido")
+            return False
+
     def _open_pdf(self, path: Path):
+        """Abre o PDF conforme a preferência do usuário.
+
+        Com a preferência ``system``, usa o visualizador do sistema. Caso
+        contrário, usa o visualizador embutido, com fallback para o do sistema e
+        aviso ao usuário. Os módulos são importados sob demanda: uma falha na
+        importação (ou na dependência do renderizador) nunca impede a bandeja de
+        iniciar.
+        """
         if not path.is_file():
             return
+        if self._prefers_system_viewer():
+            self._open_with_system_viewer(path)
+            return
+        try:
+            from .pdf_viewer import open_pdf
+        except Exception:
+            LOG.exception("Visualizador embutido indisponível; usando o visualizador do sistema")
+            self._notify(
+                "Visualizador embutido indisponível",
+                "O PDF foi aberto no visualizador padrão do sistema.",
+            )
+            self._open_with_system_viewer(path)
+            return
+        try:
+            # open_pdf levanta exceção se o pypdfium2, o GTK ou o documento
+            # falharem; nesse caso o PDF é aberto no visualizador do sistema.
+            open_pdf(path, notify=self._notify)
+        except Exception:
+            LOG.exception("Falha no visualizador embutido ao abrir %s", path)
+            self._notify(
+                "Visualizador embutido indisponível",
+                "O PDF foi aberto no visualizador padrão do sistema.",
+            )
+            self._open_with_system_viewer(path)
+
+    def _open_with_system_viewer(self, path: Path):
         uri = self.Gio.File.new_for_path(str(path)).get_uri()
         try:
             self.Gio.AppInfo.launch_default_for_uri(uri, None)

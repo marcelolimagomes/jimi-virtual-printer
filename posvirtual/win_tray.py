@@ -17,7 +17,9 @@ import pystray
 from PIL import Image, ImageDraw
 
 from . import APP_COPYRIGHT, APP_DESCRIPTION, APP_NAME, APP_OWNER, APP_SUPPORT_URL, __version__
+from .pdf_viewer import open_pdf
 from .server import PrinterServer
+from .settings import VIEWER_SYSTEM, get_viewer_preference, open_settings
 
 LOG = logging.getLogger("posvirtual.win_tray")
 RECEIPT_RE = re.compile(r".+_cupom_\d+\.json$")
@@ -71,6 +73,7 @@ class WindowsTrayAgent:
                 enabled=lambda _item: self.latest_pdf is not None,
             ),
             pystray.MenuItem("Histórico de PDFs", self._show_history),
+            pystray.MenuItem("Configurações", self._open_settings),
             pystray.MenuItem(
                 lambda _item: (
                     f"Porta {DEFAULT_PORT} já em uso" if self.external_server else
@@ -249,14 +252,48 @@ class WindowsTrayAgent:
         if path is not None:
             self._open_pdf(path)
 
+    def _open_settings(self, _icon, _item):
+        """Abre a tela de configurações (Tkinter, em thread própria)."""
+        try:
+            open_settings(notify=self._notify)
+        except Exception:
+            LOG.exception("Falha ao abrir a tela de configurações")
+            self._notify("Configurações indisponíveis", "Não foi possível abrir a tela de configurações.")
+
+    @staticmethod
+    def _prefers_system_viewer() -> bool:
+        """Consulta a preferência a cada abertura, para que mudanças valham sem reiniciar."""
+        try:
+            return get_viewer_preference() == VIEWER_SYSTEM
+        except Exception:
+            LOG.exception("Não foi possível consultar a preferência do visualizador; usando o embutido")
+            return False
+
     def _open_pdf(self, path: Path):
+        """Abre o PDF conforme a preferência salva (usada por 'mais recente' e pelo histórico)."""
         if not path.is_file():
             return
+        if self._prefers_system_viewer():
+            self._open_with_system_viewer(path)
+            return
+        try:
+            open_pdf(path, notify=self._notify)
+        except Exception:
+            LOG.exception("Falha no visualizador embutido ao abrir %s", path)
+            if self._open_with_system_viewer(path):
+                self._notify(
+                    "Visualizador embutido indisponível",
+                    "O visualizador embutido não está disponível; o PDF foi aberto no visualizador padrão do sistema.",
+                )
+
+    def _open_with_system_viewer(self, path: Path) -> bool:
         try:
             os.startfile(path)  # type: ignore[attr-defined]
         except OSError:
             LOG.exception("Não foi possível abrir %s", path)
             self._notify("Não foi possível abrir o PDF", path.name)
+            return False
+        return True
 
     def _pdf_history(self):
         history = []
